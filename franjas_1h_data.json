@@ -1,0 +1,16 @@
+[
+  {
+    "Centro Médico": "CAROLINA",
+    "Especialidad": "GINECOLOGÍA",
+    "Día": "LUNES",
+    "Franja Horaria": "07:00 - 09:00",
+    "Tipo": "Libre"
+  },
+  {
+    "Centro Médico": "CUMBAYÁ",
+    "Especialidad": "TRAUMATOLOGÍA",
+    "Día": "SÁBADO",
+    "Franja Horaria": "08:00 - 14:00",
+    "Tipo": "Libre"
+  }
+]

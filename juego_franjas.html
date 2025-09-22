@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Juego de Franjas Horarias – Planificador Operativo</title>
+  <style>
+    :root{
+      --bg:#0f172a; --panel:#111827; --muted:#1f2937; --ink:#e5e7eb; --ink-weak:#9ca3af;
+      --accent:#22c55e; --accent-2:#06b6d4; --warn:#f59e0b; --danger:#ef4444;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,Segoe UI,Roboto,Helvetica,Arial}
+    h1{font-size:20px;margin:0 0 4px} h2{font-size:16px;margin:0 0 8px}
+    .app{display:grid;grid-template-columns: 340px 1fr;min-height:100vh}
+    .left{border-right:1px solid #1f2937;background:var(--panel);padding:16px;display:flex;flex-direction:column;gap:14px}
+    .right{padding:16px;display:flex;flex-direction:column;gap:12px}
+    .card{background:var(--muted);border:1px solid #1f2937;border-radius:12px;padding:12px}
+    .row{display:flex;gap:8px;align-items:center}
+    label{color:var(--ink-weak)}
+    input,select,button{background:#0b1220;border:1px solid #1f2937;color:var(--ink);padding:8px 10px;border-radius:8px}
+    input[type="number"]{width:110px}
+    button.primary{background:var(--accent);border-color:#16a34a;color:#052e14;font-weight:600}
+    button.ghost{background:transparent}
+    .grid{display:grid;grid-template-columns: repeat(7, 1fr);gap:8px}
+    .grid .day{background:var(--panel);border:1px solid #1f2937;border-radius:10px;min-height:140px;padding:8px;display:flex;flex-direction:column;gap:6px}
+    .grid .day h3{margin:0 0 6px;font-size:13px;color:var(--ink-weak);letter-spacing:.02em}
+    .slot{border:1px dashed #334155;border-radius:10px;padding:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;background:#0b1324}
+    .slot.free{border-style:solid;border-color:#334155;background:#0a142a}
+    .slot .meta{display:flex;flex-direction:column}
+    .slot .tag{font-size:11px;color:var(--ink-weak)} .slot .name{font-weight:600}
+    .dropzone{min-height:44px;border:1px dashed #334155;border-radius:10px;background:#0a0f1e;padding:6px}
+    .shift{background:#0a1b2a;border:1px solid #13324a;border-radius:10px;padding:8px;margin-bottom:6px}
+    .shift header{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+    .pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:2px 8px;font-size:12px}
+    .pill.ok{background:#052e14;color:#bbf7d0;border:1px solid #14532d}
+    .pill.warn{background:#2b1c05;color:#fde68a;border:1px solid #92400e}
+    .kpis{display:grid;grid-template-columns: repeat(4, minmax(0,1fr));gap:10px}
+    .kpi{background:var(--panel);border:1px solid #1f2937;border-radius:12px;padding:12px}
+    .kpi .val{font-size:18px;font-weight:700} .list{max-height:240px;overflow:auto}
+    .footer{text-align:right;color:#6b7280;font-size:12px;margin-top:4px} .small{font-size:12px;color:#9ca3af}
+    .btnlink{background:transparent;border:none;color:#93c5fd;cursor:pointer;text-decoration:underline;padding:0}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="left">
+      <div class="card">
+        <h1>Juego de Franjas Horarias</h1>
+        <div class="small">Arrastra/agrupa franjas libres para cubrir un centro. Mide médicos requeridos, horas y facturación.</div>
+      </div>
+      <div class="card">
+        <h2>Datos</h2>
+        <div class="row" style="flex-wrap:wrap;gap:10px">
+          <label>Centro</label><select id="center"></select>
+          <label>Especialidad</label><select id="spec"></select>
+        </div>
+        <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:8px">
+          <input type="file" id="file" accept=".csv,.json" />
+          <button id="loadDemo" class="ghost">Cargar demo</button>
+        </div>
+        <div class="small">Formato: <em>Centro Médico, Especialidad, Día, Franja Horaria, Tipo</em>.</div>
+      </div>
+      <div class="card">
+        <h2>Parámetros</h2>
+        <div class="row" style="gap:12px;flex-wrap:wrap">
+          <div><label>Ticket promedio (USD)</label><br><input type="number" id="ticket" step="0.01" value="64.20" /></div>
+          <div><label>Duración cita (min)</label><br><select id="dur"><option value="20">20</option><option value="30" selected>30</option><option value="40">40</option><option value="60">60</option></select></div>
+          <div><label>Ocupación (%)</label><br><input type="number" id="occ" min="0" max="100" value="80" /></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Franjas disponibles</h2>
+        <div id="slotList" class="list"></div>
+      </div>
+      <div class="footer">Tip: Auto-agrupar fusiona franjas contiguas (≤15 min de hueco).</div>
+    </aside>
+
+    <main class="right">
+      <div class="kpis">
+        <div class="kpi"><div class="small">Médicos (pico diario)</div><div id="kpiDocs" class="val">0</div></div>
+        <div class="kpi"><div class="small">Horas/semana (turnos)</div><div id="kpiHours" class="val">0</div></div>
+        <div class="kpi"><div class="small">Citas/semana (ocup.)</div><div id="kpiAppts" class="val">0</div></div>
+        <div class="kpi"><div class="small">Ingresos/semana (USD)</div><div id="kpiRev" class="val">0</div></div>
+      </div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <h2 style="margin:0">Planificador de turnos</h2>
+          <div class="row" style="gap:8px">
+            <button class="ghost" id="clearDay">Limpiar día</button>
+            <button class="primary" id="autoPack">Auto-agrupar</button>
+          </div>
+        </div>
+        <div id="days" class="grid" style="margin-top:10px"></div>
+      </div>
+      <div class="card">
+        <h2>Resumen de turnos</h2>
+        <div id="summary"></div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const DAYS = ['LUNES','MARTES','MIERCOLES','JUEVES','VIERNES','SÁBADO','DOMINGO'];
+    const mm = t => { const [h,m] = t.split(':').map(Number); return h*60+m; }
+    const hhmm = m => `${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
+    const parseRange = s => { const m = s.replace(/\ba\b/gi,'-').replace(/[—–]/g,'-').match(/(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})/); if(!m) return null; return [mm(m[1]), mm(m[2])]; };
+    const duration = r => r[1]-r[0];
+
+    let rawSlots = []; let selectedCenter = null; let selectedSpec = null;
+    const state = { shifts: {} }; const keyDay = d=> d;
+    function resetState(){ state.shifts = {}; DAYS.forEach(d=> state.shifts[keyDay(d)]=[]); }
+
+    function fromArray(rows){
+      rawSlots = rows.map(r=>({ center:(r[0]||'').toString().trim().toUpperCase(), spec:(r[1]||'').toString().trim().toUpperCase(), day:(r[2]||'').toString().trim().toUpperCase(), rangeTxt:(r[3]||'').toString().trim(), range: parseRange((r[3]||'').toString().trim()), tipo:(r[4]||'Libre').toString().trim()||'Libre' })).filter(x=> x.center&&x.spec&&x.day&&x.range&&duration(x.range)>=60);
+      initSelectors(); renderSlots(); renderBoard(); computeKPIs();
+    }
+
+    async function handleFile(file){
+      const ext = file.name.split('.').pop().toLowerCase();
+      if(ext==='json'){ const txt = await file.text(); const arr = JSON.parse(txt); if(Array.isArray(arr) && arr.length && !Array.isArray(arr[0])){ const rows = arr.map(o=> [o['Centro Médico']||o['Centro']||o.center, o['Especialidad']||o.spec, o['Día']||o.day, o['Franja Horaria']||o.range||o.rangeTxt, o['Tipo']||o.tipo]); fromArray(rows); } else { fromArray(arr); } }
+      else if(ext==='csv'){ const txt = await file.text(); const lines = txt.split(/\r?\n/).filter(Boolean); const hasHeader = /Centro|Especialidad|Franja/i.test(lines[0]); const start = hasHeader?1:0; const rows=[]; for(let i=start;i<lines.length;i++){ const cols = lines[i].split(',').map(s=>s.trim()); rows.push([cols[0],cols[1],cols[2],cols[3],cols[4]||'']); } fromArray(rows); }
+      else { alert('Para .xlsx/.xls, conviértelo a CSV o JSON antes de cargarlo aquí.'); }
+    }
+
+    function initSelectors(){
+      const centerSel = document.getElementById('center'); const specSel = document.getElementById('spec');
+      const centers = [...new Set(rawSlots.map(s=>s.center))].sort(); centerSel.innerHTML = centers.map(c=>`<option>${c}</option>`).join(''); selectedCenter = centers[0]||null;
+      const specs = [...new Set(rawSlots.filter(s=>s.center===selectedCenter).map(s=>s.spec))].sort(); specSel.innerHTML = specs.map(s=>`<option>${s}</option>`).join(''); selectedSpec = specs[0]||null;
+      centerSel.onchange = (e)=>{ selectedCenter = e.target.value; const specs2 = [...new Set(rawSlots.filter(s=>s.center===selectedCenter).map(s=>s.spec))].sort(); specSel.innerHTML = specs2.map(s=>`<option>${s}</option>`).join(''); selectedSpec = specs2[0]||null; resetState(); renderSlots(); renderBoard(); computeKPIs(); };
+      specSel.onchange = (e)=>{ selectedSpec = e.target.value; resetState(); renderSlots(); renderBoard(); computeKPIs(); };
+      resetState();
+    }
+
+    function renderSlots(){
+      const list = document.getElementById('slotList'); const items = rawSlots.filter(s=> s.center===selectedCenter && s.spec===selectedSpec);
+      if(!items.length){ list.innerHTML = '<div class="small">No hay franjas para esta combinación.</div>'; return; }
+      list.innerHTML = items.map((s,idx)=>`<div class="slot free draggable" draggable="true" data-idx="${idx}" data-day="${s.day}"><div class="meta"><div class="name">${s.rangeTxt}</div><div class="tag">${s.day} • ${s.tipo||'Libre'}</div></div><button class="btnlink" onclick="addToDay(${idx})">Añadir</button></div>`).join('');
+      list.querySelectorAll('.draggable').forEach(el=>{ el.addEventListener('dragstart', ev=>{ ev.dataTransfer.setData('text/plain', el.dataset.idx); }); });
+    }
+
+    function renderBoard(){
+      const wrap = document.getElementById('days'); wrap.innerHTML = '';
+      for(const d of DAYS){
+        const zoneId = `zone-${d}`; const node = document.createElement('div'); node.className = 'day'; node.innerHTML = `<h3>${d}</h3><div class="dropzone" id="${zoneId}"></div>`; wrap.appendChild(node);
+        const dz = node.querySelector('.dropzone'); dz.addEventListener('dragover', ev=> ev.preventDefault()); dz.addEventListener('drop', ev=>{ ev.preventDefault(); const idx = Number(ev.dataTransfer.getData('text/plain')); const slot = rawSlots.filter(s=> s.center===selectedCenter && s.spec===selectedSpec)[idx]; if(!slot) return; if(slot.day!==d && slot.day!==`${d} (DUPLICABLE)`){ alert('La franja pertenece a otro día.'); return; } addShift(d, slot); });
+      }
+      document.getElementById('clearDay').onclick = ()=>{ const today = prompt('Escribe el día a limpiar (LUNES..DOMINGO):'); const D = today? today.toUpperCase().trim() : ''; if(!DAYS.includes(D)) return alert('Día no válido'); state.shifts[keyDay(D)] = []; renderShifts(); computeKPIs(); };
+      document.getElementById('autoPack').onclick = ()=> autoPack(); renderShifts();
+    }
+
+    function addToDay(idx){ const slot = rawSlots.filter(s=> s.center===selectedCenter && s.spec===selectedSpec)[idx]; if(!slot) return; const d = slot.day.replace(' (DUPLICABLE)',''); addShift(d, slot); }
+
+    function addShift(day, slot){
+      const k = keyDay(day); const r = slot.range; const TOL=15; let merged=false;
+      for(const sh of state.shifts[k]){ const contiguous = Math.abs(r[0]-sh.end) <= TOL || Math.abs(sh.start - r[1]) <= TOL || (r[0]>=sh.start && r[1]<=sh.end); if(contiguous){ sh.start=Math.min(sh.start,r[0]); sh.end=Math.max(sh.end,r[1]); sh.slots.push(slot); merged=true; break; } }
+      if(!merged) state.shifts[k].push({start:r[0], end:r[1], slots:[slot]});
+      renderShifts(); computeKPIs();
+    }
+
+    function removeShift(day, idx){ const k = keyDay(day); state.shifts[k].splice(idx,1); renderShifts(); computeKPIs(); }
+
+    function renderShifts(){
+      const wrap = document.getElementById('days');
+      for(let i=0;i<DAYS.length;i++){ const d = DAYS[i]; const dz = wrap.children[i].querySelector('.dropzone'); const arr = state.shifts[keyDay(d)]; arr.sort((a,b)=> a.start-b.start);
+        dz.innerHTML = arr.map((sh,idx)=>{ const dur = sh.end - sh.start; const hours = Math.floor(dur/60), mins = dur%60; const tag = dur>=360? 'ok':'warn'; const txt = dur>=360? 'Turno completo' : (dur>=240? 'Parcial' : 'Corto');
+          return `<div class="shift"><header><div><strong>${hhmm(sh.start)} - ${hhmm(sh.end)}</strong> <span class="small">(${hours}h ${String(mins).padStart(2,'0')}m)</span></div><div class="pill ${tag}">${txt}</div></header><div class="small">Franjas incluidas: ${sh.slots.map(s=>s.rangeTxt).join(' | ')}</div><div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btnlink" onclick="removeShift('${d}',${idx})">Quitar turno</button></div></div>`; }).join('');
+      }
+      renderSummary();
+    }
+
+    function renderSummary(){ const cont = document.getElementById('summary'); let html=''; for(const d of DAYS){ const arr = state.shifts[keyDay(d)]; if(!arr.length) continue; html += `<div class="small" style="margin-top:8px;margin-bottom:4px;color:#a3a3a3">${d}</div>`; for(const sh of arr){ html += `<div class="row" style="gap:10px;justify-content:space-between"> <div>${hhmm(sh.start)} - ${hhmm(sh.end)}</div> <div class="small">${(sh.end-sh.start)} min</div> </div>`; } } if(!html) html = '<div class="small">Sin turnos aún. Arrastra franjas desde la izquierda.</div>'; cont.innerHTML = html; }
+
+    function autoPack(){ resetState(); const items = rawSlots.filter(s=> s.center===selectedCenter && s.spec===selectedSpec); const byDay = {}; for(const d of DAYS) byDay[d]=[]; for(const s of items){ const d = s.day.replace(' (DUPLICABLE)',''); byDay[d].push(s); } for(const d of DAYS){ byDay[d].sort((a,b)=> a.range[0]-b.range[0]); for(const s of byDay[d]) addShift(d, s); } }
+
+    function computeKPIs(){ const ticket = parseFloat(document.getElementById('ticket').value||'0'); const dur = parseInt(document.getElementById('dur').value||'30',10); const occ = Math.min(100, Math.max(0, parseInt(document.getElementById('occ').value||'80',10))); let peak=0, mins=0; for(const d of DAYS){ const count = state.shifts[keyDay(d)].length; peak=Math.max(peak,count); for(const sh of state.shifts[keyDay(d)]) mins += (sh.end-sh.start); } const appts = Math.floor((mins/dur)*(occ/100)); const rev = (appts * ticket).toFixed(2); document.getElementById('kpiDocs').textContent = peak; document.getElementById('kpiHours').textContent = (mins/60).toFixed(1); document.getElementById('kpiAppts').textContent = appts; document.getElementById('kpiRev').textContent = rev; }
+
+    document.getElementById('file').addEventListener('change', (e)=>{ if(e.target.files?.[0]) handleFile(e.target.files[0]); });
+    document.getElementById('loadDemo').addEventListener('click', ()=>{ const demo = [['CAROLINA','GINECOLOGÍA','LUNES','07:00 - 09:00','Libre'],['CAROLINA','GINECOLOGÍA','LUNES','15:00 - 20:00','Libre'],['CAROLINA','GINECOLOGÍA','MIERCOLES','08:00 - 12:00','Libre'],['CAROLINA','GINECOLOGÍA','VIERNES','15:00 - 20:00','Libre'],['CUMBAYÁ','TRAUMATOLOGÍA','SÁBADO','08:00 - 14:00','Libre'],['CUMBAYÁ','TRAUMATOLOGÍA','DOMINGO','08:00 - 14:00','Libre'],['CAROLINA','TRAUMATOLOGÍA','MARTES (duplicable)','07:00 - 10:00','Duplicable'],['CAROLINA','TRAUMATOLOGÍA','MARTES (duplicable)','12:00 - 14:00','Duplicable']]; fromArray(demo); });
+    document.getElementById('ticket').addEventListener('input', computeKPIs);
+    document.getElementById('dur').addEventListener('change', computeKPIs);
+    document.getElementById('occ').addEventListener('input', computeKPIs);
+  </script>
+</body>
+</html>
